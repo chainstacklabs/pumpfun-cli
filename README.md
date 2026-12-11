@@ -18,7 +18,8 @@ It is distilled from [pumpfun-bonkfun-bot](https://github.com/chainstacklabs/pum
 
 > **Also by Chainstack**
 > - [**pumpfun-bonkfun-bot**](https://github.com/chainstacklabs/pumpfun-bonkfun-bot) — trading and sniping bot for the same venues: watches for new coins, buys, and exits on a strategy you configure.
-> - [**pumpclaw**](https://github.com/chainstacklabs/pumpclaw) — agent skill that equips AI assistants (OpenClaw, Claude Code, Cursor, Codex) with the ability to operate this CLI.
+> - [**pumpclaw**](https://github.com/chainstacklabs/pumpclaw) — agent skill that lets AI agents operate this CLI.
+> - [**polyclaw**](https://github.com/chainstacklabs/polyclaw) — agent skill for trading Polymarket prediction markets from chat.
 
 ---
 
