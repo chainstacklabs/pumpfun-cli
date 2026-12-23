@@ -248,6 +248,26 @@ def check_creator_fee(
         )
 
 
+def stored_creator_fee(
+    global_state: dict[str, Any],
+    registry: dict[Pubkey, int],
+    quote_mint: Pubkey,
+    creator_fee_bps: int | None,
+) -> int:
+    """The creator fee pump.fun stores on a new coin, or 0 when its fee tiers apply.
+
+    A coin priced in a QuoteControl mint gets the current minimum when the
+    launch names no fee.
+    """
+    if (
+        quote_mint not in registry
+        or quote_mint in (global_state.get("whitelisted_quote_mints") or [])
+        or not global_state.get("creator_fee_configurable")
+    ):
+        return 0
+    return creator_fee_bps or max(1, global_state.get("min_configurable_creator_fee_bps", 0))
+
+
 def check_mayhem_quote(quote_mint: Pubkey, is_mayhem_mode: bool) -> None:
     """Refuse a mayhem coin priced in anything but SOL (the program rejects it with 6071).
 

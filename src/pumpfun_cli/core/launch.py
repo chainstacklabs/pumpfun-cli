@@ -38,6 +38,7 @@ from pumpfun_cli.protocol.quote import (
     normalize_quote_mint,
     opening_quote_reserves,
     quote_symbol,
+    stored_creator_fee,
 )
 
 
@@ -95,6 +96,7 @@ async def launch_token(
         if not is_sol(quote_mint) or creator_fee_bps:
             registry = await fetch_quote_control(client)
         check_creator_fee(global_state, registry, quote_mint, creator_fee_bps)
+        stored_fee_bps = stored_creator_fee(global_state, registry, quote_mint, creator_fee_bps)
         opening_reserves = opening_quote_reserves(registry, quote_mint, global_state)
         quote_program, quote_decimals = await get_mint_info(client, quote_mint)
         symbol = quote_symbol(quote_mint)
@@ -145,7 +147,7 @@ async def launch_token(
                 await fetch_fee_config(client, find_fee_config()),
                 quote_mint,
                 curve_market_cap(opening_curve),
-                creator_fee_bps,
+                stored_fee_bps,
             )
             expected_tokens = calculate_buy_tokens_out(opening_curve, fees.net_of_buy(amount_raw))
             # A holder-reward coin's curve carries a PDA instead of the creator,
@@ -195,7 +197,7 @@ async def launch_token(
             "quote_symbol": symbol,
             "is_mayhem_mode": is_mayhem,
             "is_holder_reward": is_holder_reward,
-            "creator_fee_bps": creator_fee_bps or 0,
+            "creator_fee_bps": stored_fee_bps,
             "initial_buy": initial_buy,
             "initial_buy_raw": amount_raw,
             **amount_fields("expected_tokens", expected_tokens, TOKEN_DECIMALS),

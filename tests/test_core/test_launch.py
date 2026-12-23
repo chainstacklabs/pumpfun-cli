@@ -14,6 +14,7 @@ from pumpfun_cli.protocol.contracts import (
     PUMP_GLOBAL,
     PUMP_PROGRAM,
     TOKEN_2022_PROGRAM,
+    TOKEN_PROGRAM,
     USDC_MINT,
 )
 from pumpfun_cli.protocol.fees import Fees
@@ -29,8 +30,10 @@ from tests.test_core.helpers import (
 def _chain(**global_overrides):
     client = FakeClient()
     client.add(PUMP_GLOBAL, build_global_data(**global_overrides))
-    fees = [(0, (0, 95, 30))]
-    client.add(find_fee_config(), build_fee_config_data(fees, fees, (0, 50, 50)))
+    # A SOL coin opens at about 28 SOL of market cap, a USDC one at about 4,660 USDC.
+    sol = [(0, (0, 95, 30)), (100 * 10**9, (0, 40, 20))]
+    usdc = [(0, (0, 80, 10)), (1_000 * 10**6, (0, 60, 25))]
+    client.add(find_fee_config(), build_fee_config_data(sol, usdc, (0, 50, 50)))
     add_quote_control(client, {T22_QUOTE: 7_000_000})
     client.add_mint(T22_QUOTE, 6, TOKEN_2022_PROGRAM)
     return client
@@ -91,7 +94,25 @@ async def test_holder_reward_buy_targets_the_holder_rewards_vault(tmp_keystore):
     assert buy.accounts[16].pubkey == derive_creator_vault(find_holder_rewards(mint))
 
 
-async def test_custom_quote_with_creator_fee(tmp_keystore):
+async def test_usdc_opening_buy_uses_the_usdc_tier_it_opens_in(tmp_keystore: str) -> None:
+    from pathlib import Path
+
+    from pumpfun_cli.crypto import decrypt_keypair
+
+    user = decrypt_keypair(Path(tmp_keystore), "testpass").pubkey()
+    client = _chain(whitelisted_quote_mints=[USDC_MINT])
+    client.token_balances[find_ata(user, USDC_MINT, TOKEN_PROGRAM)] = 10_000_000
+    result = await _launch(client, tmp_keystore, initial_buy=2, quote_mint_str=str(USDC_MINT))
+    priced = Fees(lp=0, protocol=60, creator=25).net_of_buy(2_000_000) - 1
+    expected = priced * 1_073_000_000_000_000 // (5_000_000_000 + priced)
+    assert result["expected_tokens_raw"] == expected
+    assert result["creator_fee_bps"] == 0
+
+
+@pytest.mark.parametrize("requested,stored", [(100, 100), (None, 30), (0, 30)])
+async def test_custom_quote_uses_the_creator_fee_pump_fun_stores(
+    tmp_keystore: str, requested: int | None, stored: int
+) -> None:
     from pathlib import Path
 
     from pumpfun_cli.crypto import decrypt_keypair
@@ -100,11 +121,15 @@ async def test_custom_quote_with_creator_fee(tmp_keystore):
     client = _chain()
     client.token_balances[find_ata(user, T22_QUOTE, TOKEN_2022_PROGRAM)] = 10_000_000
     result = await _launch(
-        client, tmp_keystore, initial_buy=2, quote_mint_str=str(T22_QUOTE), creator_fee_bps=100
+        client,
+        tmp_keystore,
+        initial_buy=2,
+        quote_mint_str=str(T22_QUOTE),
+        creator_fee_bps=requested,
     )
-    assert result["creator_fee_bps"] == 100
-    # The coin's own 1% creator fee replaces the 0.5% others pay.
-    priced = Fees(lp=0, protocol=50, creator=100).net_of_buy(2_000_000) - 1
+    assert result["creator_fee_bps"] == stored
+    # The coin's own creator fee replaces the 0.5% others pay.
+    priced = Fees(lp=0, protocol=50, creator=stored).net_of_buy(2_000_000) - 1
     expected = priced * 1_073_000_000_000_000 // (7_000_000 + priced)
     assert result["expected_tokens_raw"] == expected
     create, _, buy = _pump(client)

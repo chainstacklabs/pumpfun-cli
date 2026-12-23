@@ -31,7 +31,8 @@ def launch(
     creator_fee_bps: int | None = typer.Option(
         None,
         "--creator-fee-bps",
-        help="Creator fee in basis points; only applies to coins priced in a QuoteControl mint",
+        help="Creator fee in basis points; only applies to coins priced in a QuoteControl mint"
+        " (default: pump.fun's current minimum)",
     ),
     holder_reward: bool = typer.Option(
         False, "--holder-reward", help="Pay the creator fee to holders instead of the creator"
