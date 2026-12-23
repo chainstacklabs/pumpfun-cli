@@ -70,6 +70,8 @@ def test_decode_global_roundtrip():
         "fee_basis_points",
         "withdraw_authority",
         "max_configurable_creator_fee_bps",
+        "min_configurable_creator_fee_bps",
+        "block0_tax_bps",
         "is_holder_reward_enabled",
     ):
         assert fields[key] == GLOBAL_DEFAULTS[key]
@@ -120,6 +122,9 @@ def test_creator_fee_bounds():
     registry = {QC_MINT: 7}
     with pytest.raises(ValueError, match="maximum"):
         check_creator_fee(GLOBAL, registry, QC_MINT, 501)
+    with pytest.raises(ValueError, match="minimum"):
+        check_creator_fee(GLOBAL, registry, QC_MINT, 29)
+    check_creator_fee(GLOBAL, registry, QC_MINT, 30)
     closed = {**GLOBAL, "creator_fee_configurable": False}
     with pytest.raises(ValueError, match="not accepting"):
         check_creator_fee(closed, registry, QC_MINT, 100)

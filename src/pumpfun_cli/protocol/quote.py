@@ -110,8 +110,11 @@ _GLOBAL_LAYOUT: tuple[tuple[str, str], ...] = (
     ("max_configurable_creator_fee_bps", "u64"),
     ("holder_reward_claim_authority", "pubkey"),
     ("is_holder_reward_enabled", "bool"),
+    ("max_curve_depth", "u8"),
+    ("min_configurable_creator_fee_bps", "u64"),
+    ("block0_tax_bps", "u64"),
 )
-_GLOBAL_SIZES = {"bool": 1, "u64": 8, "pubkey": 32}
+_GLOBAL_SIZES = {"bool": 1, "u8": 1, "u64": 8, "pubkey": 32}
 
 
 def decode_global(data: bytes) -> dict[str, Any]:
@@ -127,6 +130,8 @@ def decode_global(data: bytes) -> dict[str, Any]:
         chunk = data[offset : offset + width]
         if base == "bool":
             fields[name] = bool(chunk[0])
+        elif base == "u8":
+            fields[name] = chunk[0]
         elif base == "u64":
             fields[name] = struct.unpack("<Q", chunk)[0]
         elif count:
@@ -231,11 +236,36 @@ def check_creator_fee(
         raise ValueError(
             f"Creator fee {creator_fee_bps} bps is above the current maximum of {ceiling} bps."
         )
+    floor = global_state.get("min_configurable_creator_fee_bps", 0)
+    if creator_fee_bps < floor:
+        raise ValueError(
+            f"Creator fee {creator_fee_bps} bps is below the current minimum of {floor} bps."
+        )
     if quote_mint not in registry:
         raise ValueError(
             f"A creator fee only applies to a coin priced in a QuoteControl mint, and "
             f"{quote_symbol(quote_mint)} is not one; pump.fun would store 0."
         )
+
+
+def stored_creator_fee(
+    global_state: dict[str, Any],
+    registry: dict[Pubkey, int],
+    quote_mint: Pubkey,
+    creator_fee_bps: int | None,
+) -> int:
+    """The creator fee pump.fun stores on a new coin, or 0 when its fee tiers apply.
+
+    A coin priced in a QuoteControl mint gets the current minimum when the
+    launch names no fee.
+    """
+    if (
+        quote_mint not in registry
+        or quote_mint in (global_state.get("whitelisted_quote_mints") or [])
+        or not global_state.get("creator_fee_configurable")
+    ):
+        return 0
+    return creator_fee_bps or max(1, global_state.get("min_configurable_creator_fee_bps", 0))
 
 
 def check_mayhem_quote(quote_mint: Pubkey, is_mayhem_mode: bool) -> None:

@@ -8,7 +8,12 @@ from spl.token.instructions import create_idempotent_associated_token_account
 from pumpfun_cli.core.amounts import amount_fields, to_raw
 from pumpfun_cli.core.validate import parse_pubkey
 from pumpfun_cli.crypto import decrypt_keypair
-from pumpfun_cli.protocol.address import derive_bonding_curve, find_ata, find_holder_rewards
+from pumpfun_cli.protocol.address import (
+    derive_bonding_curve,
+    find_ata,
+    find_fee_config,
+    find_holder_rewards,
+)
 from pumpfun_cli.protocol.client import RpcClient, TransactionFailedError
 from pumpfun_cli.protocol.contracts import (
     LAUNCH_COMPUTE_UNITS,
@@ -16,6 +21,8 @@ from pumpfun_cli.protocol.contracts import (
     TOKEN_DECIMALS,
     WSOL_MINT,
 )
+from pumpfun_cli.protocol.curve import calculate_buy_tokens_out, curve_market_cap
+from pumpfun_cli.protocol.fees import fetch_fee_config, trade_fees
 from pumpfun_cli.protocol.instructions import (
     build_buy_exact_quote_in_v2_instruction,
     build_create_v2_instruction,
@@ -31,30 +38,8 @@ from pumpfun_cli.protocol.quote import (
     normalize_quote_mint,
     opening_quote_reserves,
     quote_symbol,
+    stored_creator_fee,
 )
-
-_BPS = 10_000
-
-
-def opening_buy_tokens(
-    global_state: dict, amount_raw: int, opening_reserves: int, creator_fee_bps: int | None
-) -> int:
-    """Tokens an opening buy of `amount_raw` quote units receives, after fees.
-
-    Priced on the constant-product curve the coin opens with.
-    """
-    creator_rate = (
-        global_state.get("creator_fee_basis_points", 0)
-        if creator_fee_bps is None
-        else creator_fee_bps
-    )
-    fee_bps = global_state.get("fee_basis_points", 0) + creator_rate
-    reaching_curve = amount_raw * (_BPS - fee_bps) // _BPS
-    return (
-        reaching_curve
-        * global_state["initial_virtual_token_reserves"]
-        // (opening_reserves + reaching_curve)
-    )
 
 
 async def launch_token(
@@ -111,6 +96,7 @@ async def launch_token(
         if not is_sol(quote_mint) or creator_fee_bps:
             registry = await fetch_quote_control(client)
         check_creator_fee(global_state, registry, quote_mint, creator_fee_bps)
+        stored_fee_bps = stored_creator_fee(global_state, registry, quote_mint, creator_fee_bps)
         opening_reserves = opening_quote_reserves(registry, quote_mint, global_state)
         quote_program, quote_decimals = await get_mint_info(client, quote_mint)
         symbol = quote_symbol(quote_mint)
@@ -152,9 +138,18 @@ async def launch_token(
 
         expected_tokens = 0
         if amount_raw > 0:
-            expected_tokens = opening_buy_tokens(
-                global_state, amount_raw, opening_reserves, creator_fee_bps
+            opening_curve = {
+                "virtual_token_reserves": global_state["initial_virtual_token_reserves"],
+                "virtual_quote_reserves": opening_reserves,
+                "token_total_supply": global_state["token_total_supply"],
+            }
+            fees = trade_fees(
+                await fetch_fee_config(client, find_fee_config()),
+                quote_mint,
+                curve_market_cap(opening_curve),
+                stored_fee_bps,
             )
+            expected_tokens = calculate_buy_tokens_out(opening_curve, fees.net_of_buy(amount_raw))
             # A holder-reward coin's curve carries a PDA instead of the creator,
             # and the buy's creator vault derives from what the curve carries.
             curve_creator = find_holder_rewards(mint) if is_holder_reward else user
@@ -202,7 +197,7 @@ async def launch_token(
             "quote_symbol": symbol,
             "is_mayhem_mode": is_mayhem,
             "is_holder_reward": is_holder_reward,
-            "creator_fee_bps": creator_fee_bps or 0,
+            "creator_fee_bps": stored_fee_bps,
             "initial_buy": initial_buy,
             "initial_buy_raw": amount_raw,
             **amount_fields("expected_tokens", expected_tokens, TOKEN_DECIMALS),

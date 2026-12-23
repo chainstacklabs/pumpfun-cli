@@ -64,13 +64,16 @@ def build_curve_data(
     creator_fee_bps: int = 0,
     holder_reward: bool = False,
     creator_fee: int = 0,
+    created_at_slot: int = 0,
+    tax_exempt_creator: Pubkey = DEFAULT_PUBKEY,
     length: int = 125,
 ) -> bytes:
     """A BondingCurve account as create_v2 allocates it (125 bytes) or longer.
 
     `creator_fee` is the fee waiting for a sweep; it needs `length` of 133 or more.
+    The creation slot and the wallet exempt from its tax need 206.
     """
-    data = bytearray(max(length, 133))
+    data = bytearray(max(length, 206))
     data[:8] = BONDING_CURVE_DISCRIMINATOR
     struct.pack_into(
         "<QQQQQ?", data, 8, virtual_token, virtual_quote, real_token, real_quote, supply, complete
@@ -82,6 +85,8 @@ def build_curve_data(
     struct.pack_into("<Q", data, 115, creator_fee_bps)
     data[124] = holder_reward
     struct.pack_into("<Q", data, 125, creator_fee)
+    struct.pack_into("<Q", data, 166, created_at_slot)
+    data[174:206] = bytes(tax_exempt_creator)
     return bytes(data[:length])
 
 
@@ -153,6 +158,8 @@ GLOBAL_DEFAULTS = {
     "whitelisted_quote_mints": [MINT],
     "creator_fee_configurable": True,
     "max_configurable_creator_fee_bps": 500,
+    "min_configurable_creator_fee_bps": 30,
+    "block0_tax_bps": 100,
     "is_holder_reward_enabled": True,
 }
 
@@ -167,6 +174,8 @@ def build_global_data(**overrides) -> bytes:
         value = values.get(name)
         if base == "bool":
             out += bytes([1 if value else 0])
+        elif base == "u8":
+            out += bytes([value or 0])
         elif base == "u64":
             out += struct.pack("<Q", value or 0)
         else:
@@ -224,6 +233,7 @@ class FakeClient:
         self.withheld: dict[Pubkey, int] = {}
         self.closers: dict[Pubkey, Pubkey] = {}
         self.default_balance = 10_000_000_000
+        self.slot = 1_000
         self.sent: list[dict] = []
         self.send_error: Exception | None = None
         # What getTransaction returns for any signature; None means not found.
@@ -239,7 +249,9 @@ class FakeClient:
         self.add(mint, build_mint_data(decimals), owner=program)
 
     async def get_account_info(self, pubkey: Pubkey):
-        return SimpleNamespace(value=self.accounts.get(pubkey))
+        return SimpleNamespace(
+            context=SimpleNamespace(slot=self.slot), value=self.accounts.get(pubkey)
+        )
 
     async def get_multiple_accounts(self, pubkeys):
         return [self.accounts.get(pk) for pk in pubkeys]

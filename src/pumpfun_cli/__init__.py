@@ -1,3 +1,3 @@
 """pumpfun-cli — CLI for pump.fun on Solana."""
 
-__version__ = "0.5.1"
+__version__ = "0.5.2"
