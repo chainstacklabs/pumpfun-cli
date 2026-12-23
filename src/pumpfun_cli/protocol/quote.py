@@ -110,8 +110,11 @@ _GLOBAL_LAYOUT: tuple[tuple[str, str], ...] = (
     ("max_configurable_creator_fee_bps", "u64"),
     ("holder_reward_claim_authority", "pubkey"),
     ("is_holder_reward_enabled", "bool"),
+    ("max_curve_depth", "u8"),
+    ("min_configurable_creator_fee_bps", "u64"),
+    ("block0_tax_bps", "u64"),
 )
-_GLOBAL_SIZES = {"bool": 1, "u64": 8, "pubkey": 32}
+_GLOBAL_SIZES = {"bool": 1, "u8": 1, "u64": 8, "pubkey": 32}
 
 
 def decode_global(data: bytes) -> dict[str, Any]:
@@ -127,6 +130,8 @@ def decode_global(data: bytes) -> dict[str, Any]:
         chunk = data[offset : offset + width]
         if base == "bool":
             fields[name] = bool(chunk[0])
+        elif base == "u8":
+            fields[name] = chunk[0]
         elif base == "u64":
             fields[name] = struct.unpack("<Q", chunk)[0]
         elif count:
@@ -230,6 +235,11 @@ def check_creator_fee(
     if creator_fee_bps > ceiling:
         raise ValueError(
             f"Creator fee {creator_fee_bps} bps is above the current maximum of {ceiling} bps."
+        )
+    floor = global_state.get("min_configurable_creator_fee_bps", 0)
+    if creator_fee_bps < floor:
+        raise ValueError(
+            f"Creator fee {creator_fee_bps} bps is below the current minimum of {floor} bps."
         )
     if quote_mint not in registry:
         raise ValueError(

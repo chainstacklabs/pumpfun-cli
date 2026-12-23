@@ -44,6 +44,7 @@ from pumpfun_cli.protocol.contracts import (
     TOKEN_PROGRAM,
     WSOL_MINT,
 )
+from pumpfun_cli.protocol.fees import Fees
 from tests.test_core.helpers import (
     COIN,
     CREATOR,
@@ -233,6 +234,41 @@ async def test_sell_quote_is_net_of_fees(tmp_keystore):
     fees = -(-gross * 95 // 10_000) - (-gross * 30 // 10_000)
     assert result["expected_quote_raw"] == gross - fees
     assert result["min_quote_out_raw"] == int((gross - fees) * 0.99)
+
+
+@pytest.mark.parametrize(
+    "created_at_slot,exempt,taxed",
+    [
+        (1_000, False, True),
+        (1_001, False, True),  # the RPC node trails the coin
+        (999, False, False),
+        (1_000, True, False),
+    ],
+)
+async def test_creation_slot_quotes_count_the_block0_tax(
+    tmp_keystore: str, created_at_slot: int, exempt: bool, taxed: bool
+) -> None:
+    """In the slot a coin is created, anyone but its creator pays 1% more."""
+    user = _user_from(tmp_keystore)
+    client = chain_with_coin(
+        curve=build_curve_data(
+            created_at_slot=created_at_slot,
+            tax_exempt_creator=user if exempt else CREATOR,
+            length=206,
+        )
+    )
+    amount = 5_000_000_000_000
+    hold(client, user, COIN, amount)
+    args = ("http://rpc", tmp_keystore, "testpass", MINT_STR)
+    with _patched(client):
+        buy = await buy_token(*args, 1.0, dry_run=True)
+        sell = await sell_token(*args, "all", dry_run=True)
+
+    fees = Fees(lp=0, protocol=195 if taxed else 95, creator=30)
+    priced = fees.net_of_buy(1_000_000_000) - 1
+    assert buy["expected_tokens_raw"] == priced * 10**15 // (30 * 10**9 + priced)
+    gross = amount * 30 * 10**9 // (10**15 + amount)
+    assert sell["expected_quote_raw"] == fees.net_of_sell(gross)
 
 
 @pytest.mark.parametrize("code,error", [(6042, "slippage"), (6000, "tx_error")])

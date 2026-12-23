@@ -5,6 +5,7 @@ the curve records (USDC and others). Every result names that asset in
 `quote_mint` / `quote_symbol`.
 """
 
+from dataclasses import replace
 from pathlib import Path
 
 from solders.pubkey import Pubkey
@@ -127,19 +128,27 @@ def _tx_result(action: str, sig: str, confirm: bool, **fields) -> dict:
 
 
 async def _read_curve(client: RpcClient, mint: Pubkey) -> dict | None:
-    """The coin's decoded bonding curve, or None if it has none."""
+    """The coin's decoded bonding curve and the `slot` it was read at, or None if it has none."""
     resp = await client.get_account_info(derive_bonding_curve(mint))
     if not resp.value:
         return None
-    return parse_bonding_curve(bytes(resp.value.data))
+    return {**parse_bonding_curve(bytes(resp.value.data)), "slot": resp.context.slot}
 
 
-async def _curve_fees(client: RpcClient, state: dict) -> Fees:
-    """The fees a trade on this curve pays now."""
+async def _curve_fees(client: RpcClient, state: dict, user: Pubkey) -> Fees:
+    """The fees `user` pays to trade on this curve now.
+
+    In the slot a coin is created, everyone but its creator also pays the
+    block 0 tax, on top of the protocol fee.
+    """
     config = await fetch_fee_config(client, find_fee_config())
-    return trade_fees(
+    fees = trade_fees(
         config, state["quote_mint"], curve_market_cap(state), state["creator_fee_bps"]
     )
+    if state["slot"] <= state["created_at_slot"] and user != state["tax_exempt_creator"]:
+        tax = (await fetch_global(client)).get("block0_tax_bps", 0)
+        fees = replace(fees, protocol=fees.protocol + tax)
+    return fees
 
 
 async def _resolve_quote_arg(
@@ -193,7 +202,7 @@ async def buy_token(
         user = keypair.pubkey()
 
         amount_raw = to_raw(amount, quote_decimals)
-        fees = await _curve_fees(client, state)
+        fees = await _curve_fees(client, state, user)
         tokens_out = calculate_buy_tokens_out(state, fees.net_of_buy(amount_raw))
         # The program rejects a zero floor (6020), so 100% slippage still asks for one unit.
         min_tokens_out = max(1, int(tokens_out * (100 - slippage) / 100))
@@ -386,7 +395,7 @@ async def sell_token(
         token_amount = sellable
         partial = amount_fields("tokens_kept", kept, TOKEN_DECIMALS) if kept else {}
 
-        fees = await _curve_fees(client, state)
+        fees = await _curve_fees(client, state, user)
         quote_out = fees.net_of_sell(calculate_sell_quote_out(state, token_amount))
         min_quote_out = max(1, int(quote_out * (1 - slippage / 100)))
 

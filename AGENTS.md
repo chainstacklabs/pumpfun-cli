@@ -109,6 +109,8 @@ lists; these are the ones this CLI depends on.
   seed-checked, so don't create the user's WSOL ATA for them.
 - `creator_vault` derives from `BondingCurve.creator` as stored. On holder-reward
   and fee-sharing coins that is not the wallet that launched the coin.
+- A curve trade that lands in the coin's creation slot pays `Global.block0_tax_bps`
+  on top of the protocol fee, unless the wallet is the curve's `tax_exempt_creator`.
 - PumpSwap swaps carry accounts the IDL omits: cashback account(s) on a cashback
   pool, then `pool-v2` **only on a canonical pool** (`coin_creator` set), then the
   buyback recipient and its quote ATA last. The canonical pool is derived from the

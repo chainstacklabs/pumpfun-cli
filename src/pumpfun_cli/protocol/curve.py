@@ -28,6 +28,8 @@ _QUOTE_MINT_OFFSET = 83
 _CREATOR_FEE_BPS_OFFSET = 115
 _IS_HOLDER_REWARD_OFFSET = 124
 _CREATOR_FEE_OFFSET = 125  # u64, creator fee kept on the curve until swept
+_CREATED_AT_SLOT_OFFSET = 166
+_TAX_EXEMPT_CREATOR_OFFSET = 174
 
 
 def parse_bonding_curve(data: bytes) -> dict:
@@ -36,8 +38,9 @@ def parse_bonding_curve(data: bytes) -> dict:
     `quote_mint` comes back normalized (wrapped SOL for a SOL-paired coin).
     A field the curve is too short to carry predates that feature: `creator`,
     `creator_fee_bps` and `is_holder_reward` read as None, the mayhem and
-    cashback flags as False, the quote asset as SOL, and `creator_fee` (the
-    creator fee waiting on the curve for a sweep) as 0.
+    cashback flags as False, the quote asset as SOL, `creator_fee` (the
+    creator fee waiting on the curve for a sweep) and `created_at_slot` as 0,
+    and `tax_exempt_creator` as None.
 
     Raises:
         ValueError: If the discriminator is wrong or the data ends before the
@@ -91,6 +94,16 @@ def parse_bonding_curve(data: bytes) -> dict:
             struct.unpack_from("<Q", data, _CREATOR_FEE_OFFSET)[0]
             if len(data) >= _CREATOR_FEE_OFFSET + 8
             else 0
+        ),
+        "created_at_slot": (
+            struct.unpack_from("<Q", data, _CREATED_AT_SLOT_OFFSET)[0]
+            if len(data) >= _CREATED_AT_SLOT_OFFSET + 8
+            else 0
+        ),
+        "tax_exempt_creator": (
+            Pubkey.from_bytes(data[_TAX_EXEMPT_CREATOR_OFFSET : _TAX_EXEMPT_CREATOR_OFFSET + 32])
+            if len(data) >= _TAX_EXEMPT_CREATOR_OFFSET + 32
+            else None
         ),
     }
 
