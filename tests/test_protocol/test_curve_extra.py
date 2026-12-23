@@ -20,7 +20,8 @@ STATE = {
 
 def test_buy_and_sell_are_constant_product():
     tokens = calculate_buy_tokens_out(STATE, 1_000_000_000)
-    assert tokens == 1_000_000_000 * 1_000_000_000_000_000 // 31_000_000_000
+    # One raw unit less than the input is priced, as the program does it.
+    assert tokens == 999_999_999 * 1_000_000_000_000_000 // 30_999_999_999
     assert calculate_sell_quote_out(STATE, tokens) < 1_000_000_000
 
 

@@ -123,7 +123,8 @@ lists; these are the ones this CLI depends on.
   The SOL pool is derived; any other quote is found by `getProgramAccounts`
   on the base mint (PoolState offset 205). Swaps are the IDL's 15 accounts plus
   the system program and the platform and creator fee vaults
-  (`[platform_config, quote]`, `[creator, quote]`). The curve fee is
+  (`["platform_fee_vault_seed", platform_config, quote]`,
+  `["creator_fee_vault_seed", creator, quote]`). The curve fee is
   GlobalConfig's trade fee plus PlatformConfig's fee and creator fee, read
   live; a Token-2022 coin's transfer fee comes off what arrives.
 - A graduated LaunchLab coin's CPMM pool (`protocol/cpmm.py`) is derived from

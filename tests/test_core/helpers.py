@@ -10,9 +10,11 @@ import base58
 from solders.pubkey import Pubkey
 
 from pumpfun_cli.protocol.address import (
+    derive_amm_fee_config,
     derive_amm_pool,
     derive_bonding_curve,
     find_ata,
+    find_fee_config,
     find_quote_control,
 )
 from pumpfun_cli.protocol.contracts import (
@@ -94,6 +96,7 @@ def build_pool_data(
     cashback: bool = False,
     virtual_quote: int = 0,
     index: int = 0,
+    creator_fee_bps: int = 0,
     creator_fees: int = 0,
 ) -> bytes:
     """A PumpSwap Pool account (301 bytes, like live pools)."""
@@ -112,6 +115,7 @@ def build_pool_data(
     data[243] = mayhem
     data[244] = cashback
     data[245:261] = virtual_quote.to_bytes(16, "little", signed=True)
+    struct.pack_into("<Q", data, 261, creator_fee_bps)
     struct.pack_into("<Q", data, 279, creator_fees)
     return bytes(data)
 
@@ -181,8 +185,30 @@ def build_quote_control_data(entries: dict[Pubkey, int]) -> bytes:
     return bytes(data)
 
 
-def build_mint_data(decimals: int) -> bytes:
+Fee = tuple[int, int, int]  # lp, protocol, creator bps
+
+
+def build_fee_config_data(
+    sol: list[tuple[int, Fee]], usdc: list[tuple[int, Fee]], other: Fee
+) -> bytes:
+    """A pump fees program FeeConfig: market-cap tiers per quote asset, then the flat rate."""
+    data = bytearray(8 + 1 + 32) + struct.pack("<QQQ", 25, 5, 0)
+    for tiers in (sol, usdc):
+        data += struct.pack("<I", len(tiers))
+        for threshold, fees in tiers:
+            data += threshold.to_bytes(16, "little") + struct.pack("<QQQ", *fees)
+    return bytes(data + struct.pack("<QQQ", *other) + bytes(64))
+
+
+CURVE_FEES: Fee = (0, 95, 30)
+# The first PumpSwap tiers, thresholds in lamports and in raw USDC.
+POOL_SOL_TIERS = [(0, (2, 93, 30)), (420 * 10**9, (20, 5, 95)), (1470 * 10**9, (20, 5, 90))]
+POOL_USDC_TIERS = [(0, (2, 93, 30)), (59 * 10**9, (20, 5, 95))]
+
+
+def build_mint_data(decimals: int, supply: int = 10**15) -> bytes:
     data = bytearray(82)
+    struct.pack_into("<Q", data, 36, supply)
     data[44] = decimals
     return bytes(data)
 
@@ -304,6 +330,8 @@ def chain_with_coin(
     client.add_mint(mint, 6, TOKEN_2022_PROGRAM)
     client.add(derive_bonding_curve(mint), curve if curve is not None else build_curve_data())
     client.add(PUMP_GLOBAL, build_global_data())
+    curve_fees = [(0, CURVE_FEES)]
+    client.add(find_fee_config(), build_fee_config_data(curve_fees, curve_fees, CURVE_FEES))
     if quote_mint is not None and quote_decimals is not None:
         client.add_mint(quote_mint, quote_decimals, quote_program)
     return client
@@ -335,6 +363,10 @@ def add_pool(
     client.token_balances[base_account] = base_reserve
     client.token_balances[quote_account] = quote_reserve
     client.add(PUMP_SWAP_GLOBAL_CONFIG, build_global_config_data(), owner=Pubkey.new_unique())
+    client.add(
+        derive_amm_fee_config(),
+        build_fee_config_data(POOL_SOL_TIERS, POOL_USDC_TIERS, (20, 5, 5)),
+    )
     return {"address": pool_address, "base_account": base_account, "quote_account": quote_account}
 
 

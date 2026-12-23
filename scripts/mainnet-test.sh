@@ -140,7 +140,6 @@ START_BALANCE=$(uv run pumpfun wallet balance 2>&1 | python3 -c "import json,sys
 
 echo "Wallet:  $PUBKEY"
 echo "Balance: $START_BALANCE SOL"
-echo "RPC:     ${PUMPFUN_RPC:0:50}..."
 echo ""
 
 # --- Group 1: Wallet (read-only) ---
@@ -473,7 +472,6 @@ cat > docs/e2e-test-results.md << REPORT_EOF
 
 ## Test Environment
 - Wallet: \`$PUBKEY\`
-- RPC: ${PUMPFUN_RPC:0:50}...
 - Starting balance: $START_BALANCE SOL
 - Ending balance: $END_BALANCE SOL
 
