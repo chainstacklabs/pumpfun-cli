@@ -95,13 +95,24 @@ def parse_bonding_curve(data: bytes) -> dict:
     }
 
 
-def calculate_buy_tokens_out(state: dict, quote_amount_raw: int) -> int:
-    """Constant-product buy: raw tokens out for `quote_amount_raw`, before fees."""
+def curve_market_cap(state: dict) -> int:
+    """Market cap in raw quote units, the figure fee tiers are set by."""
+    if state["virtual_token_reserves"] == 0:
+        return 0
     return (
-        quote_amount_raw
-        * state["virtual_token_reserves"]
-        // (state["virtual_quote_reserves"] + quote_amount_raw)
+        state["virtual_quote_reserves"]
+        * state["token_total_supply"]
+        // state["virtual_token_reserves"]
     )
+
+
+def calculate_buy_tokens_out(state: dict, net_quote_raw: int) -> int:
+    """Raw tokens a buy delivers when `net_quote_raw` is left after fees.
+
+    The program prices one raw quote unit less than it takes.
+    """
+    priced = max(0, net_quote_raw - 1)
+    return priced * state["virtual_token_reserves"] // (state["virtual_quote_reserves"] + priced)
 
 
 def calculate_sell_quote_out(state: dict, token_amount: int) -> int:

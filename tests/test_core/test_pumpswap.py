@@ -285,3 +285,32 @@ async def test_sell_all_harvests_withheld_fees_then_closes(tmp_keystore):
     assert_harvests(harvest, COIN, ata)
     assert_closes(close, ata, user, TOKEN_2022_PROGRAM)
     assert result["token_account_closed"] is True
+
+
+@pytest.mark.parametrize(
+    "pool_kwargs,bps",
+    [
+        ({"quote_reserve": 80_000_000_000}, (2, 93, 30)),  # 160 SOL market cap
+        ({"quote_reserve": 300_000_000_000}, (20, 5, 95)),  # 600 SOL
+        ({"quote_reserve": 80_000_000_000, "creator_fee_bps": 100}, (2, 93, 100)),
+    ],
+    ids=["first_tier", "second_tier", "own_creator_fee"],
+)
+async def test_quotes_are_net_of_the_tier_the_pool_is_in(tmp_keystore, pool_kwargs, bps):
+    client, pool = _graduated_chain(**pool_kwargs)
+    amount = 1_000_000_000_000
+    hold(client, _user(tmp_keystore), COIN, amount)
+    with _patched(client):
+        buy = await buy_pumpswap(
+            "http://rpc", tmp_keystore, "testpass", MINT_STR, 1.0, dry_run=True
+        )
+        sell = await sell_pumpswap(
+            "http://rpc", tmp_keystore, "testpass", MINT_STR, "all", dry_run=True
+        )
+    base, quote = 500_000_000_000_000, pool_kwargs["quote_reserve"]
+    net = 10**9 * 10_000 // (10_000 + sum(bps))
+    assert buy["expected_tokens_raw"] == pytest.approx(
+        base * net // (quote + net), abs=base // quote
+    )
+    gross = amount * quote // (base + amount)
+    assert sell["expected_quote_raw"] == gross - sum(-(-gross * b // 10_000) for b in bps)

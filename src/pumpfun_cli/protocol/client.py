@@ -104,9 +104,11 @@ class TransactionFailedError(RuntimeError):
     error_code: int | None
     instruction_index: int | None
     raw_error: str
+    signature: str | None
 
-    def __init__(self, err_obj: object) -> None:
+    def __init__(self, err_obj: object, signature: str | None = None) -> None:
         self.raw_error = str(err_obj)
+        self.signature = signature
         self.instruction_index = None
         self.error_code = None
         for pattern in _ERR_PATTERNS:
@@ -296,7 +298,7 @@ class RpcClient:
                 status = None
             if status is not None and status.confirmation_status in _LANDED:
                 if status.err:
-                    raise TransactionFailedError(status.err)
+                    raise TransactionFailedError(status.err, str(signature))
                 return
             await asyncio.sleep(CONFIRM_POLL_SECONDS)
 

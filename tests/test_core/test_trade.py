@@ -127,7 +127,9 @@ async def test_buy_sol_coin_spends_exact_quote(tmp_keystore):
     assert bytes(ix.data[:8]) == BUY_EXACT_QUOTE_IN_V2_DISCRIMINATOR
     spend = int.from_bytes(bytes(ix.data[8:16]), "little")
     floor = int.from_bytes(bytes(ix.data[16:24]), "little")
-    expected = 10_000_000 * 1_000_000_000_000_000 // (30_000_000_000 + 10_000_000)
+    # 9,876,542 is left once the fees round up; the program prices one unit less.
+    net = 9_876_541
+    expected = net * 1_000_000_000_000_000 // (30_000_000_000 + net)
     assert spend == 10_000_000
     assert floor == int(expected * 0.9)
     keys = [m.pubkey for m in ix.accounts]
@@ -205,14 +207,45 @@ async def test_buy_dry_run_sends_nothing(tmp_keystore):
     assert client.sent == []
 
 
+async def test_buy_quote_is_net_of_fees(tmp_keystore):
+    """1.25% of the spend goes to fees, so the estimate and the floor leave it out."""
+    client = chain_with_coin()
+    with _patched(client):
+        result = await buy_token(
+            "http://rpc", tmp_keystore, "testpass", MINT_STR, 1.0, slippage=1, dry_run=True
+        )
+    net = 1_000_000_000 * 10_000 // 10_125
+    expected = (net - 1) * 10**15 // (30 * 10**9 + net - 1)
+    assert result["expected_tokens_raw"] == expected
+    assert result["min_tokens_out_raw"] == int(expected * 0.99)
+
+
+async def test_sell_quote_is_net_of_fees(tmp_keystore):
+    user = _user_from(tmp_keystore)
+    client = chain_with_coin()
+    amount = 5_000_000_000_000
+    hold(client, user, COIN, amount)
+    with _patched(client):
+        result = await sell_token(
+            "http://rpc", tmp_keystore, "testpass", MINT_STR, "all", slippage=1, dry_run=True
+        )
+    gross = amount * 30 * 10**9 // (10**15 + amount)
+    fees = -(-gross * 95 // 10_000) - (-gross * 30 // 10_000)
+    assert result["expected_quote_raw"] == gross - fees
+    assert result["min_quote_out_raw"] == int((gross - fees) * 0.99)
+
+
 @pytest.mark.parametrize("code,error", [(6042, "slippage"), (6000, "tx_error")])
 async def test_buy_maps_onchain_errors(tmp_keystore, code, error):
     client = chain_with_coin()
-    client.send_error = TransactionFailedError({"InstructionError": [2, {"Custom": code}]})
+    client.send_error = TransactionFailedError(
+        {"InstructionError": [2, {"Custom": code}]}, "landedsig"
+    )
     with _patched(client):
         result = await buy_token(
             "http://rpc", tmp_keystore, "testpass", MINT_STR, 0.01, confirm=True
         )
+    assert result["message"].endswith("Signature: landedsig")
     assert result["error"] == error
     assert result["error_code"] == code
 
@@ -334,12 +367,15 @@ async def test_sell_dry_run(tmp_keystore):
 
 async def test_buy_past_the_curve_reports_tokens_left(tmp_keystore):
     client = chain_with_coin()
-    client.send_error = TransactionFailedError({"InstructionError": [2, {"Custom": 6021}]})
+    client.send_error = TransactionFailedError(
+        {"InstructionError": [2, {"Custom": 6021}]}, "landedsig"
+    )
     with _patched(client):
         result = await buy_token(
             "http://rpc", tmp_keystore, "testpass", MINT_STR, 0.01, confirm=True
         )
     assert result["error"] == "exceeds_curve"
+    assert result["message"].endswith("Signature: landedsig")
     assert result["curve_tokens_left_raw"] == 793_100_000_000_000
     assert "793100000.000000 tokens left" in result["message"]
 

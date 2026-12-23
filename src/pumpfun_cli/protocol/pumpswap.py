@@ -27,6 +27,9 @@ from pumpfun_cli.protocol.contracts import (
 )
 from pumpfun_cli.protocol.quote import get_mint_info
 
+# u64, the creator fee a coin was launched with; 0 when it set none.
+_POOL_CREATOR_FEE_BPS_OFFSET = 261
+
 
 class PoolNotFoundError(RuntimeError):
     """The coin has no canonical PumpSwap pool."""
@@ -65,7 +68,7 @@ def parse_pool_data(data: bytes) -> dict:
     base_mint (43), quote_mint (75), lp_mint (107), pool_base_token_account
     (139), pool_quote_token_account (171), lp_supply u64 (203), coin_creator
     (211), is_mayhem_mode (243), is_cashback_coin (244), virtual_quote_reserves
-    i128 (245), creator_fees u64 (279). A pool written before a field was
+    i128 (245), creator_fee_bps u64 (261), creator_fees u64 (279). A pool written before a field was
     appended is shorter; the missing field reads as zero.
 
     `coin_creator` is set only on a canonical pool, one that graduated from a
@@ -93,6 +96,11 @@ def parse_pool_data(data: bytes) -> dict:
         "is_mayhem_mode": _flag(data, POOL_MAYHEM_MODE_OFFSET),
         "is_cashback_coin": _flag(data, POOL_CASHBACK_OFFSET),
         "virtual_quote_reserves": virtual_quote,
+        "creator_fee_bps": (
+            struct.unpack_from("<Q", data, _POOL_CREATOR_FEE_BPS_OFFSET)[0]
+            if len(data) >= _POOL_CREATOR_FEE_BPS_OFFSET + 8
+            else 0
+        ),
         "creator_fees": (
             struct.unpack_from("<Q", data, POOL_CREATOR_FEES_OFFSET)[0]
             if len(data) >= POOL_CREATOR_FEES_OFFSET + 8

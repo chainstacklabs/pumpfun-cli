@@ -25,6 +25,7 @@ from pumpfun_cli.protocol.address import (
     derive_bonding_curve,
     derive_creator_vault,
     find_ata,
+    find_fee_config,
     find_user_volume_accumulator,
 )
 from pumpfun_cli.protocol.client import (
@@ -52,10 +53,12 @@ from pumpfun_cli.protocol.creator_fees import (
 from pumpfun_cli.protocol.curve import (
     calculate_buy_tokens_out,
     calculate_sell_quote_out,
+    curve_market_cap,
     get_token_price,
     max_sell_within_real_reserves,
     parse_bonding_curve,
 )
+from pumpfun_cli.protocol.fees import Fees, fetch_fee_config, trade_fees
 from pumpfun_cli.protocol.instructions import (
     build_buy_exact_quote_in_v2_instruction,
     build_claim_cashback_v2_instruction,
@@ -91,17 +94,23 @@ def _estimate_buy_required_lamports(
     return sol_lamports + fee_lamports + ATA_RENT_LAMPORTS + SOL_RENT_EXEMPT_MIN
 
 
+def _signature_note(exc: TransactionFailedError) -> str:
+    """The failed transaction's signature, to append to an error message."""
+    return f" Signature: {exc.signature}" if exc.signature else ""
+
+
 def _handle_tx_error(exc: TransactionFailedError, slippage_codes: set[int]) -> dict:
     """Convert a TransactionFailedError into a structured error dict."""
+    signature = _signature_note(exc)
     if exc.error_code in slippage_codes:
         return {
             "error": "slippage",
-            "message": "Transaction failed: slippage tolerance exceeded.",
+            "message": f"Transaction failed: slippage tolerance exceeded.{signature}",
             "error_code": exc.error_code,
         }
     return {
         "error": "tx_error",
-        "message": f"Transaction failed on-chain: {exc.raw_error}",
+        "message": f"Transaction failed on-chain: {exc.raw_error}{signature}",
         "error_code": exc.error_code,
     }
 
@@ -123,6 +132,14 @@ async def _read_curve(client: RpcClient, mint: Pubkey) -> dict | None:
     if not resp.value:
         return None
     return parse_bonding_curve(bytes(resp.value.data))
+
+
+async def _curve_fees(client: RpcClient, state: dict) -> Fees:
+    """The fees a trade on this curve pays now."""
+    config = await fetch_fee_config(client, find_fee_config())
+    return trade_fees(
+        config, state["quote_mint"], curve_market_cap(state), state["creator_fee_bps"]
+    )
 
 
 async def _resolve_quote_arg(
@@ -176,7 +193,8 @@ async def buy_token(
         user = keypair.pubkey()
 
         amount_raw = to_raw(amount, quote_decimals)
-        tokens_out = calculate_buy_tokens_out(state, amount_raw)
+        fees = await _curve_fees(client, state)
+        tokens_out = calculate_buy_tokens_out(state, fees.net_of_buy(amount_raw))
         # The program rejects a zero floor (6020), so 100% slippage still asks for one unit.
         min_tokens_out = max(1, int(tokens_out * (100 - slippage) / 100))
 
@@ -272,7 +290,7 @@ async def buy_token(
                     "error": "exceeds_curve",
                     "message": (
                         f"The buy asks for more than the {left:.6f} tokens left on the"
-                        f" bonding curve. Spend less {symbol}."
+                        f" bonding curve. Spend less {symbol}.{_signature_note(exc)}"
                     ),
                     "error_code": exc.error_code,
                     **amount_fields(
@@ -368,7 +386,8 @@ async def sell_token(
         token_amount = sellable
         partial = amount_fields("tokens_kept", kept, TOKEN_DECIMALS) if kept else {}
 
-        quote_out = calculate_sell_quote_out(state, token_amount)
+        fees = await _curve_fees(client, state)
+        quote_out = fees.net_of_sell(calculate_sell_quote_out(state, token_amount))
         min_quote_out = max(1, int(quote_out * (1 - slippage / 100)))
 
         if dry_run:

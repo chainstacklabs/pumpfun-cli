@@ -16,9 +16,11 @@ from pumpfun_cli.core.amounts import (
     received_fields,
     to_raw,
 )
+from pumpfun_cli.core.trade import _handle_tx_error
 from pumpfun_cli.core.validate import invalid_pubkey_error, parse_pubkey
 from pumpfun_cli.crypto import decrypt_keypair
 from pumpfun_cli.protocol.address import (
+    derive_amm_fee_config,
     derive_amm_user_volume_accumulator,
     derive_bonding_curve,
     find_ata,
@@ -35,6 +37,7 @@ from pumpfun_cli.protocol.contracts import (
     WSOL_MINT,
 )
 from pumpfun_cli.protocol.curve import parse_bonding_curve
+from pumpfun_cli.protocol.fees import Fees, fetch_fee_config, fetch_mint_supply, trade_fees
 from pumpfun_cli.protocol.instructions import (
     build_init_amm_user_volume_accumulator,
     build_pumpswap_buy_exact_quote_in_instructions,
@@ -52,25 +55,9 @@ from pumpfun_cli.protocol.pumpswap import (
 )
 from pumpfun_cli.protocol.quote import is_sol, quote_symbol
 
-_BPS = 10_000
 # Headroom wrapped on top of a SOL buy, in percent. The throwaway WSOL account
 # is closed in the same transaction, so whatever is not spent comes straight back.
 _WSOL_FUNDING_BUFFER_PCT = 10
-
-
-def _handle_tx_error(exc: TransactionFailedError, slippage_codes: set[int]) -> dict:
-    """Convert a TransactionFailedError into a structured error dict."""
-    if exc.error_code in slippage_codes:
-        return {
-            "error": "slippage",
-            "message": "Transaction failed: slippage tolerance exceeded.",
-            "error_code": exc.error_code,
-        }
-    return {
-        "error": "tx_error",
-        "message": f"Transaction failed on-chain: {exc.raw_error}",
-        "error_code": exc.error_code,
-    }
 
 
 async def _load_pool(client: RpcClient, mint: Pubkey) -> tuple[Pubkey, dict, dict]:
@@ -92,8 +79,12 @@ async def _load_pool(client: RpcClient, mint: Pubkey) -> tuple[Pubkey, dict, dic
     return pool_address, pool, tokens
 
 
-def _total_fee_bps(config: dict) -> int:
-    return config["lp_fee_bps"] + config["protocol_fee_bps"] + config["coin_creator_fee_bps"]
+async def _pool_fees(client: RpcClient, pool: dict, base_balance: int, quote_balance: int) -> Fees:
+    """The fees a trade in this pool pays at these reserves."""
+    config = await fetch_fee_config(client, derive_amm_fee_config())
+    supply = await fetch_mint_supply(client, pool["base_mint"])
+    market_cap = quote_balance * supply // base_balance
+    return trade_fees(config, pool["quote_mint"], market_cap, pool["creator_fee_bps"])
 
 
 async def buy_pumpswap(
@@ -129,7 +120,8 @@ async def buy_pumpswap(
         user = keypair.pubkey()
 
         amount_raw = to_raw(amount, quote_decimals)
-        effective_in = amount_raw * (_BPS - _total_fee_bps(config)) // _BPS
+        fees = await _pool_fees(client, pool, base_balance, quote_balance)
+        effective_in = fees.net_of_buy(amount_raw)
         estimated_tokens = base_balance * effective_in // (quote_balance + effective_in)
         min_base_amount_out = max(1, estimated_tokens * (100 - slippage) // 100)
 
@@ -300,7 +292,8 @@ async def sell_pumpswap(
         if base_balance <= 0 or quote_balance <= 0:
             return {"error": "no_liquidity", "message": "Pool has no liquidity."}
         gross_out = token_amount * quote_balance // (base_balance + token_amount)
-        expected_quote = gross_out * (_BPS - _total_fee_bps(config)) // _BPS
+        fees = await _pool_fees(client, pool, base_balance, quote_balance)
+        expected_quote = fees.net_of_sell(gross_out)
         min_quote_out = max(1, expected_quote * (100 - slippage) // 100)
 
         if dry_run:

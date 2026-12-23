@@ -8,7 +8,12 @@ from pathlib import Path
 import pytest
 from solders.pubkey import Pubkey
 
-from pumpfun_cli.protocol.contracts import SYSTEM_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM
+from pumpfun_cli.protocol.contracts import (
+    SYSTEM_PROGRAM,
+    TOKEN_2022_PROGRAM,
+    TOKEN_PROGRAM,
+    WSOL_MINT,
+)
 from pumpfun_cli.protocol.launchlab import (
     LAUNCHLAB_PROGRAM,
     POOL_STATE_DISCRIMINATOR,
@@ -64,6 +69,18 @@ def test_swap_matches_idl(buy, name):
     assert_matches_idl(IDL, name, built)
     assert bytes(built.data[8:]) == struct.pack("<QQQ", 123, 45, 0)
     assert built.program_id == LAUNCHLAB_PROGRAM
+
+
+def test_fee_vaults_are_the_ones_the_program_expects():
+    """Addresses from a landed trade; any other vault reverts the swap with 6002."""
+    platform = Pubkey.from_string("4E876qZTE9FJMrBzgVtBrSrzz2TLivB5Y5QXPjB4gZL7")
+    creator = Pubkey.from_string("5pCdmzpnPA9NUYtyrHJ6cEZPey1hj75p1x4dLqCY3iSC")
+    assert str(derive_platform_fee_vault(platform, WSOL_MINT)) == (
+        "4FwcBZZC5VR8jWJqCbA6ptfSyJtMUbBxoQTRfibJQoAZ"
+    )
+    assert str(derive_creator_fee_vault(creator, WSOL_MINT)) == (
+        "BXF8ddZwF6GUoirWHW2o9RwoezBYsvrM7Su1YitdK6fG"
+    )
 
 
 def test_swap_appends_system_program_and_fee_vaults():

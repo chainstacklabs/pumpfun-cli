@@ -97,12 +97,12 @@ def derive_launchlab_event_authority() -> Pubkey:
 
 def derive_platform_fee_vault(platform_config: Pubkey, quote_mint: Pubkey) -> Pubkey:
     """Where a platform's share of curve fees accrues, per quote mint."""
-    return _pda(bytes(platform_config), bytes(quote_mint))
+    return _pda(b"platform_fee_vault_seed", bytes(platform_config), bytes(quote_mint))
 
 
 def derive_creator_fee_vault(creator: Pubkey, quote_mint: Pubkey) -> Pubkey:
     """Where a creator's share of curve fees accrues, per quote mint."""
-    return _pda(bytes(creator), bytes(quote_mint))
+    return _pda(b"creator_fee_vault_seed", bytes(creator), bytes(quote_mint))
 
 
 def parse_pool_state(data: bytes) -> dict:
