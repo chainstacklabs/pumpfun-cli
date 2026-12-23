@@ -367,12 +367,15 @@ async def test_sell_dry_run(tmp_keystore):
 
 async def test_buy_past_the_curve_reports_tokens_left(tmp_keystore):
     client = chain_with_coin()
-    client.send_error = TransactionFailedError({"InstructionError": [2, {"Custom": 6021}]})
+    client.send_error = TransactionFailedError(
+        {"InstructionError": [2, {"Custom": 6021}]}, "landedsig"
+    )
     with _patched(client):
         result = await buy_token(
             "http://rpc", tmp_keystore, "testpass", MINT_STR, 0.01, confirm=True
         )
     assert result["error"] == "exceeds_curve"
+    assert result["message"].endswith("Signature: landedsig")
     assert result["curve_tokens_left_raw"] == 793_100_000_000_000
     assert "793100000.000000 tokens left" in result["message"]
 

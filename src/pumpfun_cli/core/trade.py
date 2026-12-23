@@ -94,9 +94,14 @@ def _estimate_buy_required_lamports(
     return sol_lamports + fee_lamports + ATA_RENT_LAMPORTS + SOL_RENT_EXEMPT_MIN
 
 
+def _signature_note(exc: TransactionFailedError) -> str:
+    """The failed transaction's signature, to append to an error message."""
+    return f" Signature: {exc.signature}" if exc.signature else ""
+
+
 def _handle_tx_error(exc: TransactionFailedError, slippage_codes: set[int]) -> dict:
     """Convert a TransactionFailedError into a structured error dict."""
-    signature = f" Signature: {exc.signature}" if exc.signature else ""
+    signature = _signature_note(exc)
     if exc.error_code in slippage_codes:
         return {
             "error": "slippage",
@@ -285,7 +290,7 @@ async def buy_token(
                     "error": "exceeds_curve",
                     "message": (
                         f"The buy asks for more than the {left:.6f} tokens left on the"
-                        f" bonding curve. Spend less {symbol}."
+                        f" bonding curve. Spend less {symbol}.{_signature_note(exc)}"
                     ),
                     "error_code": exc.error_code,
                     **amount_fields(

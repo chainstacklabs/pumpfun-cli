@@ -43,7 +43,7 @@ class Fees:
     def net_of_buy(self, spendable: int) -> int:
         """The part of `spendable` that reaches the reserves; the rest pays the fees."""
         net = spendable * _BPS // (_BPS + self.total)
-        return net - max(0, net + self.on(net) - spendable)
+        return max(0, net - max(0, net + self.on(net) - spendable))
 
     def net_of_sell(self, gross: int) -> int:
         """What a sell that takes `gross` out of the reserves pays the seller."""
