@@ -253,7 +253,7 @@ else
     record "Info" "info (graduated)" "ISSUE" "No graduated mint found"
 fi
 
-run_err "Info" "info (invalid)" "No bonding curve" "uv run pumpfun info 11111111111111111111111111111111"
+run_err "Info" "info (invalid)" "not a pump.fun bonding curve" "uv run pumpfun info 11111111111111111111111111111111"
 echo "  Done. ($PASS pass)"
 
 # --- Group 5: Bonding Curve Trading ---

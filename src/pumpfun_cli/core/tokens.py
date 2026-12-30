@@ -143,16 +143,31 @@ async def get_graduating_tokens(limit: int = 20) -> list[dict]:
 
 
 async def get_recommended_tokens(limit: int = 10) -> list[dict]:
-    """pump.fun's own recommendations; it serves at most 10."""
-    path = "/coins/recommendations"
-    rows = await _get(path, {"surface": "search_entry", "limit": min(limit, _RECOMMENDATIONS_MAX)})
-    return _pump_coins(rows, limit, path)
+    """pump.fun's own recommendations.
+
+    It serves at most 10 rows across all chains, so fewer are left once the
+    coins this CLI cannot trade are dropped.
+    """
+    path = "/search/recommendations"
+    page = await _get(path, {"limit": _RECOMMENDATIONS_MAX})
+    rows = page.get("rows") if isinstance(page, dict) else None
+    if not isinstance(rows, list):
+        raise TokenApiError(f"pump.fun API returned an unexpected shape for {path}")
+    coins = [row.get("coin") for row in rows if isinstance(row, dict)]
+    return _pump_coins(coins, limit, path)
 
 
 async def search_tokens(query: str, limit: int = 20) -> list[dict]:
     """Search pump.fun coins by name or ticker, older coins included."""
-    path = "/coins/search-unrestricted"
-    rows = await _get(path, {"searchTerm": query, "limit": _SEARCH_MAX})
+    path = "/coins/search-v2"
+    params = {
+        "searchTerm": query,
+        "limit": _SEARCH_MAX,
+        "offset": 0,
+        "recency": "all",
+        "program": PUMP_PROGRAM_LABEL,
+    }
+    rows = await _get(path, params)
     return _pump_coins(rows, limit, path)
 
 

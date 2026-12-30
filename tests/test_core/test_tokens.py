@@ -100,22 +100,31 @@ async def test_board_stops_on_an_empty_page(respx_mock):
     assert await get_graduating_tokens(limit=5) == []
 
 
-async def test_recommendations_are_capped_at_ten(respx_mock):
-    route = respx_mock.get(f"{PUMP_API}/coins/recommendations").mock(
-        return_value=httpx.Response(200, json=[_row("REC")])
+async def test_recommendations_keep_only_pump_coins(respx_mock):
+    # Rows also carry traders, perps and stocks, which have no coin.
+    rows = [
+        {"type": "coin", "coin": EVM},
+        {"type": "coin", "coin": _row("ONE")},
+        {"type": "trader", "coin": None, "trader": {}},
+        {"type": "coin", "coin": _row("TWO")},
+    ]
+    route = respx_mock.get(f"{PUMP_API}/search/recommendations").mock(
+        return_value=httpx.Response(200, json={"slate_id": "s", "rows": rows})
     )
-    await get_recommended_tokens(limit=50)
-    params = route.calls.last.request.url.params
-    assert params["surface"] == "search_entry" and params["limit"] == "10"
+    assert [t["symbol"] for t in await get_recommended_tokens(limit=50)] == ["ONE", "TWO"]
+    assert [t["symbol"] for t in await get_recommended_tokens(limit=1)] == ["ONE"]
+    assert route.calls.last.request.url.params["limit"] == "10"
 
 
 async def test_search_is_server_side(respx_mock):
-    route = respx_mock.get(f"{PUMP_API}/coins/search-unrestricted").mock(
+    route = respx_mock.get(f"{PUMP_API}/coins/search-v2").mock(
         return_value=httpx.Response(200, json=[EVM, _row("PEPE"), OTHER_LAUNCHPAD])
     )
     tokens = await search_tokens("pepe", limit=5)
     assert [t["symbol"] for t in tokens] == ["PEPE"]
-    assert route.calls.last.request.url.params["searchTerm"] == "pepe"
+    params = route.calls.last.request.url.params
+    assert params["searchTerm"] == "pepe" and params["program"] == "pump"
+    assert params["recency"] == "all"
 
 
 async def test_summary_names_the_quote_asset(respx_mock):
@@ -196,7 +205,7 @@ async def test_html_error_page_adds_nothing(respx_mock):
 
 
 async def test_non_json_success_is_a_clean_error(respx_mock):
-    respx_mock.get(f"{PUMP_API}/coins/search-unrestricted").mock(
+    respx_mock.get(f"{PUMP_API}/coins/search-v2").mock(
         return_value=httpx.Response(200, text="<html>challenge</html>")
     )
     with pytest.raises(TokenApiError, match="non-JSON"):
@@ -212,16 +221,17 @@ async def test_unexpected_board_shape_is_a_clean_error(respx_mock, body):
         await get_new_tokens()
 
 
-async def test_unexpected_search_shape_is_a_clean_error(respx_mock):
-    respx_mock.get(f"{PUMP_API}/coins/recommendations").mock(
-        return_value=httpx.Response(200, json={"coins": []})
+@pytest.mark.parametrize("body", [{"coins": []}, {"rows": "nope"}, []])
+async def test_unexpected_recommendations_shape_is_a_clean_error(respx_mock, body):
+    respx_mock.get(f"{PUMP_API}/search/recommendations").mock(
+        return_value=httpx.Response(200, json=body)
     )
     with pytest.raises(TokenApiError, match="unexpected shape"):
         await get_recommended_tokens()
 
 
 async def test_malformed_rows_are_skipped_not_fatal(respx_mock):
-    respx_mock.get(f"{PUMP_API}/coins/search-unrestricted").mock(
+    respx_mock.get(f"{PUMP_API}/coins/search-v2").mock(
         return_value=httpx.Response(
             200,
             json=[

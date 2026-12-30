@@ -201,8 +201,8 @@ A pump.fun bonding curve pays a sell out of its real reserves, which on some coi
 | `tokens trending` | `frontend-api-v3.pump.fun/coins/boards/movers` | HTTPS |
 | `tokens new` | `frontend-api-v3.pump.fun/coins/boards/new` | HTTPS |
 | `tokens graduating` | `frontend-api-v3.pump.fun/coins/boards/graduating` | HTTPS |
-| `tokens recommended` | `frontend-api-v3.pump.fun/coins/recommendations` | HTTPS |
-| `tokens search` | `frontend-api-v3.pump.fun/coins/search-unrestricted` | HTTPS |
+| `tokens recommended` | `frontend-api-v3.pump.fun/search/recommendations` | HTTPS |
+| `tokens search` | `frontend-api-v3.pump.fun/coins/search-v2` | HTTPS |
 | `tokens *` with an RPC set | + Solana RPC (`getMultipleAccounts` for the bonding curves) | JSON-RPC |
 | `wallet balance` | Solana RPC (`getBalance`) | JSON-RPC |
 | `wallet tokens` | Solana RPC (`getTokenAccountsByOwner`) | JSON-RPC |
