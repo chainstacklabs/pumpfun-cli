@@ -129,7 +129,7 @@ async def test_buy_then_partial_sell(
 async def test_buy_without_confirm(
     surfpool_rpc, funded_keypair, test_keystore, test_password, active_mint
 ):
-    """Buy without --confirm returns signature but no confirmed key."""
+    """Buy without --confirm returns the signature, marked as not confirmed."""
     result = await buy_token(
         rpc_url=surfpool_rpc,
         keystore_path=str(test_keystore),
@@ -141,7 +141,7 @@ async def test_buy_without_confirm(
     )
     assert "error" not in result, f"Buy failed: {result}"
     assert result["signature"]
-    assert "confirmed" not in result
+    assert result["confirmed"] is False
 
 
 @pytest.mark.asyncio
